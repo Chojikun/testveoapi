@@ -1,0 +1,142 @@
+---
+alwaysApply: true
+description: shadcn/ui and Next.js project development guidelines
+---
+
+# shadcn/ui Project Rules
+
+## Project Overview
+This is a Next.js 15 project with TypeScript that uses shadcn/ui for all UI components. The project structure includes:
+- **UI Framework**: shadcn/ui with Tailwind CSS
+- **Database**: Drizzle ORM (see [schema.ts](mdc:src/db/schema.ts) and [db.ts](mdc:src/db/db.ts))
+- **Configuration**: [components.json](mdc:components.json) for shadcn/ui settings
+- **Main Layout**: [layout.tsx](mdc:src/app/layout.tsx)
+
+## Core UI Principles
+
+### 1. Always Use shadcn/ui Components
+- **NEVER create custom UI components from scratch** - always use shadcn/ui
+- Import all UI components from `@/components/ui/*` path
+- Check existing components in [src/components/ui/](mdc:src/components/ui/) before adding new ones
+
+### 2. shadcn/ui Initialization & Installation
+
+#### If shadcn/ui is NOT initialized:
+```bash
+npx shadcn@latest init
+```
+
+#### To install missing components:
+```bash
+npx shadcn@latest add [component-name]
+```
+
+**Examples**:
+- `npx shadcn@latest add button` - Install button component
+- `npx shadcn@latest add card` - Install card component  
+- `npx shadcn@latest add input` - Install input component
+- `npx shadcn@latest add dialog` - Install dialog component
+- `npx shadcn@latest add table` - Install table component
+- `npx shadcn@latest add form` - Install form component
+
+### 3. Component Import Patterns
+Always import shadcn/ui components using the configured path alias:
+
+```typescript
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+```
+
+### 4. Styling Guidelines
+- Use Tailwind CSS classes for styling
+- Use the `cn()` utility from [utils.ts](mdc:src/lib/utils.ts) for conditional styling
+- Follow shadcn/ui design system and component patterns
+- Prefer composition over customization
+
+### 5. Project Structure Compliance
+```
+src/
+├── app/                    # Next.js App Router pages
+├── components/
+│   ├── ui/                # shadcn/ui components (auto-generated)
+│   └── [custom]/          # Custom components using shadcn/ui
+├── db/                    # Database configuration and schemas
+└── lib/                   # Utilities including cn() helper
+```
+
+## Development Workflow
+
+### Before Creating Any UI:
+1. Check if the required shadcn/ui component exists in [src/components/ui/](mdc:src/components/ui/)
+2. If not, install it using `npx shadcn@latest add [component-name]`
+3. Import and use the component following shadcn/ui patterns
+4. Apply custom styling using Tailwind CSS and the `cn()` utility
+
+### TypeScript Integration
+- Always use TypeScript interfaces for component props
+- Leverage shadcn/ui's built-in TypeScript support
+- Follow the existing patterns in [ThumbnailImage.tsx](mdc:src/components/ThumbnailImage.tsx)
+
+### File Naming Conventions
+- Components: PascalCase (`UserProfile.tsx`)
+- shadcn/ui components: kebab-case in directory, PascalCase in imports
+- Use `.tsx` for React components, `.ts` for utilities
+
+## Common shadcn/ui Components
+
+### Already Installed:
+- Button ([button.tsx](mdc:src/components/ui/button.tsx))
+- Card ([card.tsx](mdc:src/components/ui/card.tsx))
+- Input ([input.tsx](mdc:src/components/ui/input.tsx))
+- Label ([label.tsx](mdc:src/components/ui/label.tsx))
+
+### Frequently Needed (install as needed):
+- Dialog: `npx shadcn@latest add dialog`
+- Form: `npx shadcn@latest add form`
+- Table: `npx shadcn@latest add table`
+- Select: `npx shadcn@latest add select`
+- Textarea: `npx shadcn@latest add textarea`
+- Badge: `npx shadcn@latest add badge`
+- Avatar: `npx shadcn@latest add avatar`
+- Sheet: `npx shadcn@latest add sheet`
+- Tabs: `npx shadcn@latest add tabs`
+- Toast: `npx shadcn@latest add toast`
+
+## Example Component Structure
+```typescript
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
+
+interface ComponentProps {
+  title: string
+  className?: string
+  children?: React.ReactNode
+}
+
+export function CustomComponent({ 
+  title, 
+  className, 
+  children 
+}: ComponentProps) {
+  return (
+    <Card className={cn("w-full", className)}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {children}
+      </CardContent>
+    </Card>
+  )
+}
+```
+
+## Important Reminders
+- **ALWAYS check if a shadcn/ui component exists before creating custom UI**
+- **ALWAYS use the installation command if a component is missing**
+- **NEVER reinvent existing shadcn/ui functionality**
+- Follow the design system defined by shadcn/ui components
+- Use composition patterns to build complex UIs from simple shadcn/ui components

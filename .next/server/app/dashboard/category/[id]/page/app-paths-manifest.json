@@ -1,0 +1,3 @@
+{
+  "/dashboard/category/[id]/page": "app/dashboard/category/[id]/page.js"
+}

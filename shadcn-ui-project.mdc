@@ -1,0 +1,277 @@
+# shadcn/ui Project Mandatory Guidelines
+
+## 🚨 CRITICAL: SHADCN/UI ONLY POLICY 🚨
+
+**THIS PROJECT EXCLUSIVELY USES SHADCN/UI FOR ALL USER INTERFACE COMPONENTS**
+
+### ABSOLUTE REQUIREMENTS
+
+#### 1. ZERO TOLERANCE FOR CUSTOM UI
+- **FORBIDDEN**: Creating ANY custom UI components
+- **FORBIDDEN**: Writing custom CSS for component styling  
+- **FORBIDDEN**: Using ANY other UI libraries (MUI, Chakra, etc.)
+- **FORBIDDEN**: HTML elements with custom styling instead of shadcn/ui
+- **MANDATORY**: Use ONLY shadcn/ui components for ALL UI needs
+
+#### 2. SHADCN/UI COMPONENT USAGE
+- **ALWAYS** import from `@/components/ui/*` exclusively
+- **ALWAYS** check shadcn/ui registry before creating anything: https://ui.shadcn.com/docs/components
+- **ALWAYS** install missing components: `npx shadcn@latest add [component-name]`
+- **ALWAYS** use composition of existing shadcn/ui components for complex UI
+
+#### 3. CLERK AUTHENTICATION INTEGRATION
+- **FORBIDDEN**: Using Clerk's default UI components (SignInButton, SignUpButton, UserButton)
+- **MANDATORY**: Use shadcn/ui Button component for ALL authentication actions
+- **MANDATORY**: Use shadcn/ui Dialog component for ALL authentication modals
+- **PATTERN**: Authentication must be indistinguishable from app's shadcn/ui design
+
+### REQUIRED INSTALLATIONS
+
+Before implementing any UI, ensure these shadcn/ui components are installed:
+
+```bash
+# Core components (already installed)
+npx shadcn@latest add button
+npx shadcn@latest add card
+npx shadcn@latest add input
+npx shadcn@latest add label
+
+# Authentication components (install if needed)
+npx shadcn@latest add dialog
+npx shadcn@latest add dropdown-menu
+
+# Common additional components
+npx shadcn@latest add form
+npx shadcn@latest add table
+npx shadcn@latest add select
+npx shadcn@latest add textarea
+npx shadcn@latest add badge
+npx shadcn@latest add avatar
+npx shadcn@latest add sheet
+npx shadcn@latest add tabs
+npx shadcn@latest add toast
+```
+
+### CORRECT AUTHENTICATION PATTERNS
+
+#### ✅ CORRECT: Sign In Modal
+```typescript
+"use client"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTrigger, DialogTitle } from "@/components/ui/dialog"
+import { SignIn } from "@clerk/nextjs"
+
+export function SignInModal() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline">Sign In</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Sign In to Your Account</DialogTitle>
+        <SignIn />
+      </DialogContent>
+    </Dialog>
+  )
+}
+```
+
+#### ✅ CORRECT: User Menu
+```typescript
+"use client"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { useUser, useClerk } from "@clerk/nextjs"
+import { User } from "lucide-react"
+
+export function UserMenu() {
+  const { user } = useUser()
+  const { signOut } = useClerk()
+
+  if (!user) return null
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon">
+          <User className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onClick={() => signOut()}>
+          Sign Out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+```
+
+#### ✅ CORRECT: Composition Component
+```typescript
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+
+interface CategoryCardProps {
+  title: string
+  description?: string
+  onEdit: () => void
+  className?: string
+}
+
+export function CategoryCard({ title, description, onEdit, className }: CategoryCardProps) {
+  return (
+    <Card className={cn("w-full", className)}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {description && <p className="text-muted-foreground">{description}</p>}
+      </CardHeader>
+      <CardContent>
+        <Button onClick={onEdit} variant="outline">
+          Edit Category
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
+```
+
+### ❌ ABSOLUTELY FORBIDDEN PATTERNS
+
+#### ❌ FORBIDDEN: Custom UI Components
+```typescript
+// ❌ NEVER DO THIS
+export function CustomButton() {
+  return (
+    <button className="custom-button-styles bg-blue-500 hover:bg-blue-600 px-4 py-2 rounded">
+      Custom Button
+    </button>
+  )
+}
+```
+
+#### ❌ FORBIDDEN: Clerk Default Components
+```typescript
+// ❌ NEVER DO THIS
+import { SignInButton, SignUpButton, UserButton } from "@clerk/nextjs"
+
+export function BadAuth() {
+  return (
+    <>
+      <SignInButton />
+      <SignUpButton />
+      <UserButton />
+    </>
+  )
+}
+```
+
+#### ❌ FORBIDDEN: Other UI Libraries
+```typescript
+// ❌ NEVER DO THIS
+import { Button } from "@mui/material"
+import { Box } from "@chakra-ui/react"
+import { Button as AntButton } from "antd"
+```
+
+#### ❌ FORBIDDEN: Custom CSS Modules
+```typescript
+// ❌ NEVER DO THIS
+import styles from "./Button.module.css"
+
+export function CustomButton() {
+  return <button className={styles.customButton}>Button</button>
+}
+```
+
+### STYLING GUIDELINES
+
+#### ✅ CORRECT: Using cn() Utility
+```typescript
+import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+
+export function ConditionalButton({ isActive, className }: { isActive: boolean, className?: string }) {
+  return (
+    <Button 
+      className={cn(
+        "w-full",
+        isActive && "bg-primary",
+        className
+      )}
+    >
+      Toggle Button
+    </Button>
+  )
+}
+```
+
+#### ✅ CORRECT: Tailwind Utilities Only
+```typescript
+import { Card } from "@/components/ui/card"
+
+export function SpacedCard() {
+  return (
+    <Card className="p-6 mt-4 border-2 hover:shadow-lg transition-shadow">
+      Content with Tailwind utilities
+    </Card>
+  )
+}
+```
+
+### DEVELOPMENT WORKFLOW
+
+#### 1. Before Creating Any Component
+- [ ] Check if shadcn/ui has the component: https://ui.shadcn.com/docs/components
+- [ ] Install missing components: `npx shadcn@latest add [component-name]`
+- [ ] Try composing existing components first
+- [ ] Only create composition components, never custom UI
+
+#### 2. For Authentication Features
+- [ ] Use shadcn/ui Button for triggers
+- [ ] Use shadcn/ui Dialog for modals
+- [ ] Use shadcn/ui DropdownMenu for user actions
+- [ ] Never use Clerk's default UI components
+
+#### 3. Before Committing Code
+- [ ] All UI uses shadcn/ui components
+- [ ] No custom CSS for component styling
+- [ ] All imports from `@/components/ui/*`
+- [ ] Authentication follows modal patterns
+- [ ] No other UI libraries imported
+
+### VIOLATION CONSEQUENCES
+
+**ANY VIOLATION OF THESE RULES WILL RESULT IN:**
+- Immediate refactoring requirement
+- Code review rejection
+- Complete rewrite of offending components
+
+### EMERGENCY GUIDANCE
+
+**If you think you need a component not in shadcn/ui:**
+1. ✅ First, try composing existing shadcn/ui components
+2. ✅ Check if a similar component can be adapted
+3. ✅ Ask for guidance and approval
+4. ❌ **NEVER** create custom UI as a solution
+
+### COMPLIANCE VERIFICATION
+
+Use this checklist for every component:
+- [ ] Uses only shadcn/ui components
+- [ ] Imports from `@/components/ui/*` exclusively  
+- [ ] No custom CSS for styling
+- [ ] Uses `cn()` utility for conditional classes
+- [ ] Uses Tailwind utilities for spacing/positioning
+- [ ] Follows established patterns
+- [ ] Authentication uses modals and shadcn/ui buttons
+
+---
+
+**REMEMBER: This project's visual consistency depends on 100% compliance with shadcn/ui standards. No exceptions.**

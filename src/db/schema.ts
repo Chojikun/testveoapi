@@ -19,3 +19,6 @@ export const videoThumbnailTable = pgTable("video_thumbnails", {
   updatedAt: timestamp().defaultNow().notNull(),
 });
 
+export type VideoCategory = typeof videoCategoryTable.$inferSelect;
+export type VideoThumbnail = typeof videoThumbnailTable.$inferSelect;
+

@@ -1,0 +1,624 @@
+# Data Handling Patterns - Centralized Query Management
+
+## 🚨 CRITICAL: CENTRALIZED DATA ACCESS POLICY 🚨
+
+**ALL DATA FETCHING AND MUTATIONS MUST BE HANDLED THROUGH HELPER FUNCTIONS IN THE `db/queries` DIRECTORY**
+
+## Core Principles
+
+### 1. MANDATORY QUERY CENTRALIZATION
+
+- **FORBIDDEN**: Direct database calls in components, pages, or API routes
+- **FORBIDDEN**: Inline Drizzle queries in application logic
+- **MANDATORY**: ALL data operations must go through query helper functions
+- **MANDATORY**: Organize query functions by domain in `src/db/queries/` directory
+- **MANDATORY**: Use TypeScript for all query functions with proper typing
+
+### 2. DIRECTORY STRUCTURE
+
+```
+src/
+├── db/
+│   ├── db.ts                    # Database connection (existing)
+│   ├── schema.ts               # Schema definitions (existing)
+│   └── queries/                # NEW: Query helper functions
+│       ├── users.ts            # User-related queries
+│       ├── categories.ts       # Category-related queries
+│       ├── thumbnails.ts       # Thumbnail-related queries
+│       └── index.ts            # Export all queries
+```
+
+### 3. QUERY FUNCTION PATTERNS
+
+#### File Organization by Domain
+Each domain should have its own query file:
+
+```typescript
+// src/db/queries/categories.ts
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+import { eq, and, desc } from "drizzle-orm"
+import type { VideoCategory, InsertVideoCategory } from "@/db/schema"
+
+// GET operations
+export async function getCategoriesByUserId(userId: string): Promise<VideoCategory[]> {
+  return await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId))
+    .orderBy(desc(videoCategoryTable.createdAt))
+}
+
+export async function getCategoryById(id: number, userId: string): Promise<VideoCategory | null> {
+  const result = await db
+    .select()
+    .from(videoCategoryTable)
+    .where(and(
+      eq(videoCategoryTable.id, id),
+      eq(videoCategoryTable.userId, userId)
+    ))
+    .limit(1)
+
+  return result[0] || null
+}
+
+// CREATE operations
+export async function createCategory(data: InsertVideoCategory): Promise<VideoCategory> {
+  const [category] = await db
+    .insert(videoCategoryTable)
+    .values(data)
+    .returning()
+
+  return category
+}
+
+// UPDATE operations
+export async function updateCategory(
+  id: number, 
+  userId: string, 
+  updates: Partial<InsertVideoCategory>
+): Promise<VideoCategory | null> {
+  const [updatedCategory] = await db
+    .update(videoCategoryTable)
+    .set({
+      ...updates,
+      updatedAt: new Date(),
+    })
+    .where(and(
+      eq(videoCategoryTable.id, id),
+      eq(videoCategoryTable.userId, userId)
+    ))
+    .returning()
+
+  return updatedCategory || null
+}
+
+// DELETE operations
+export async function deleteCategory(id: number, userId: string): Promise<boolean> {
+  const result = await db
+    .delete(videoCategoryTable)
+    .where(and(
+      eq(videoCategoryTable.id, id),
+      eq(videoCategoryTable.userId, userId)
+    ))
+    .returning()
+
+  return result.length > 0
+}
+
+// COMPLEX queries with joins
+export async function getCategoriesWithThumbnailCount(userId: string) {
+  return await db
+    .select({
+      id: videoCategoryTable.id,
+      name: videoCategoryTable.name,
+      description: videoCategoryTable.description,
+      createdAt: videoCategoryTable.createdAt,
+      thumbnailCount: sql<number>`count(${videoThumbnailTable.id})`,
+    })
+    .from(videoCategoryTable)
+    .leftJoin(
+      videoThumbnailTable, 
+      and(
+        eq(videoCategoryTable.id, videoThumbnailTable.videoCategoryId),
+        eq(videoThumbnailTable.userId, userId)
+      )
+    )
+    .where(eq(videoCategoryTable.userId, userId))
+    .groupBy(videoCategoryTable.id)
+    .orderBy(desc(videoCategoryTable.createdAt))
+}
+```
+
+#### Index File for Exports
+```typescript
+// src/db/queries/index.ts
+export * from "./categories"
+export * from "./thumbnails"
+export * from "./users"
+```
+
+### 4. USAGE PATTERNS
+
+#### ✅ CORRECT: Server Components
+```typescript
+// app/dashboard/page.tsx
+import { auth } from "@clerk/nextjs/server"
+import { redirect } from "next/navigation"
+import { getCategoriesByUserId } from "@/db/queries"
+
+export default async function DashboardPage() {
+  const { userId } = await auth()
+  
+  if (!userId) {
+    redirect("/")
+  }
+
+  // ✅ CORRECT: Using query helper function
+  const categories = await getCategoriesByUserId(userId)
+
+  return (
+    <div>
+      <h1>My Categories</h1>
+      {categories.map(category => (
+        <div key={category.id}>{category.name}</div>
+      ))}
+    </div>
+  )
+}
+```
+
+#### ✅ CORRECT: Server Actions
+```typescript
+// app/actions/categories.ts
+"use server"
+
+import { auth } from "@clerk/nextjs/server"
+import { revalidatePath } from "next/cache"
+import { createCategory, updateCategory, deleteCategory } from "@/db/queries"
+import { redirect } from "next/navigation"
+
+export async function createCategoryAction(formData: FormData) {
+  const { userId } = await auth()
+  
+  if (!userId) {
+    throw new Error("Unauthorized")
+  }
+
+  try {
+    const name = formData.get("name") as string
+    const description = formData.get("description") as string
+
+    // ✅ CORRECT: Using query helper function
+    const category = await createCategory({
+      name,
+      description,
+      userId,
+    })
+
+    revalidatePath("/dashboard")
+    return { success: true, category }
+  } catch (error) {
+    return { success: false, error: "Failed to create category" }
+  }
+}
+
+export async function updateCategoryAction(id: number, formData: FormData) {
+  const { userId } = await auth()
+  
+  if (!userId) {
+    throw new Error("Unauthorized")
+  }
+
+  try {
+    const name = formData.get("name") as string
+    const description = formData.get("description") as string
+
+    // ✅ CORRECT: Using query helper function
+    const category = await updateCategory(id, userId, {
+      name,
+      description,
+    })
+
+    if (!category) {
+      return { success: false, error: "Category not found" }
+    }
+
+    revalidatePath("/dashboard")
+    return { success: true, category }
+  } catch (error) {
+    return { success: false, error: "Failed to update category" }
+  }
+}
+```
+
+#### ✅ CORRECT: API Routes
+```typescript
+// app/api/categories/route.ts
+import { auth } from "@clerk/nextjs/server"
+import { getCategoriesByUserId, createCategory } from "@/db/queries"
+import { NextRequest } from "next/server"
+
+export async function GET() {
+  const { userId } = await auth()
+  
+  if (!userId) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  try {
+    // ✅ CORRECT: Using query helper function
+    const categories = await getCategoriesByUserId(userId)
+    return Response.json(categories)
+  } catch (error) {
+    return Response.json({ error: "Failed to fetch categories" }, { status: 500 })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const { userId } = await auth()
+  
+  if (!userId) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  try {
+    const body = await request.json()
+    
+    // ✅ CORRECT: Using query helper function
+    const category = await createCategory({
+      ...body,
+      userId,
+    })
+
+    return Response.json(category, { status: 201 })
+  } catch (error) {
+    return Response.json({ error: "Failed to create category" }, { status: 500 })
+  }
+}
+```
+
+### 5. QUERY FUNCTION REQUIREMENTS
+
+#### Naming Conventions
+- **GET operations**: `get[Entity][ByCondition]` (e.g., `getCategoriesByUserId`, `getCategoryById`)
+- **CREATE operations**: `create[Entity]` (e.g., `createCategory`, `createThumbnail`)
+- **UPDATE operations**: `update[Entity]` (e.g., `updateCategory`, `updateThumbnail`)
+- **DELETE operations**: `delete[Entity]` (e.g., `deleteCategory`, `deleteThumbnail`)
+- **COMPLEX operations**: `get[Entity][WithRelation]` (e.g., `getCategoriesWithThumbnailCount`)
+
+#### Required Function Signatures
+```typescript
+// All functions must include proper TypeScript typing
+export async function getFunctionName(
+  param1: Type,
+  param2: Type
+): Promise<ReturnType> {
+  // Implementation
+}
+
+// All mutation functions must include userId for security
+export async function createEntity(
+  data: InsertEntityType,
+  userId?: string // Optional if data includes userId
+): Promise<EntityType>
+
+export async function updateEntity(
+  id: number,
+  userId: string, // MANDATORY for security
+  updates: Partial<InsertEntityType>
+): Promise<EntityType | null>
+
+export async function deleteEntity(
+  id: number,
+  userId: string // MANDATORY for security
+): Promise<boolean>
+```
+
+#### Security Requirements
+- **MANDATORY**: All queries must include user ownership verification
+- **MANDATORY**: Use `userId` parameter in WHERE clauses for data isolation
+- **FORBIDDEN**: Returning data that doesn't belong to the authenticated user
+- **MANDATORY**: Use transactions for multi-table operations
+
+```typescript
+// ✅ CORRECT: Security verification
+export async function updateCategory(
+  id: number, 
+  userId: string, 
+  updates: Partial<InsertVideoCategory>
+): Promise<VideoCategory | null> {
+  const [updatedCategory] = await db
+    .update(videoCategoryTable)
+    .set({
+      ...updates,
+      updatedAt: new Date(),
+    })
+    .where(and(
+      eq(videoCategoryTable.id, id),
+      eq(videoCategoryTable.userId, userId) // CRITICAL: User ownership check
+    ))
+    .returning()
+
+  return updatedCategory || null
+}
+```
+
+### 6. ERROR HANDLING PATTERNS
+
+#### Standard Error Handling
+```typescript
+import { DatabaseError } from "pg"
+
+export async function createCategory(data: InsertVideoCategory): Promise<VideoCategory> {
+  try {
+    const [category] = await db
+      .insert(videoCategoryTable)
+      .values(data)
+      .returning()
+
+    return category
+  } catch (error) {
+    if (error instanceof DatabaseError) {
+      // Handle specific database errors
+      if (error.code === '23505') { // Unique violation
+        throw new Error('Category name already exists')
+      }
+      if (error.code === '23503') { // Foreign key violation
+        throw new Error('Referenced record does not exist')
+      }
+    }
+    
+    // Re-throw unknown errors
+    throw new Error('Failed to create category')
+  }
+}
+```
+
+#### Transaction Patterns
+```typescript
+export async function createCategoryWithThumbnails(
+  categoryData: InsertVideoCategory,
+  thumbnailsData: InsertVideoThumbnail[]
+): Promise<{ category: VideoCategory; thumbnails: VideoThumbnail[] }> {
+  try {
+    return await db.transaction(async (tx) => {
+      // Create category
+      const [category] = await tx
+        .insert(videoCategoryTable)
+        .values(categoryData)
+        .returning()
+
+      // Create thumbnails
+      const thumbnails = await tx
+        .insert(videoThumbnailTable)
+        .values(
+          thumbnailsData.map(thumb => ({
+            ...thumb,
+            videoCategoryId: category.id,
+          }))
+        )
+        .returning()
+
+      return { category, thumbnails }
+    })
+  } catch (error) {
+    throw new Error('Failed to create category with thumbnails')
+  }
+}
+```
+
+### 7. ❌ ABSOLUTELY FORBIDDEN PATTERNS
+
+#### ❌ FORBIDDEN: Direct Database Calls in Components
+```typescript
+// ❌ NEVER DO THIS
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+
+export default async function BadComponent() {
+  // ❌ FORBIDDEN: Direct database call in component
+  const categories = await db.select().from(videoCategoryTable)
+  
+  return <div>{/* component content */}</div>
+}
+```
+
+#### ❌ FORBIDDEN: Inline Queries in Server Actions
+```typescript
+// ❌ NEVER DO THIS
+"use server"
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+
+export async function badServerAction(formData: FormData) {
+  // ❌ FORBIDDEN: Inline database query
+  const [category] = await db
+    .insert(videoCategoryTable)
+    .values({
+      name: formData.get("name") as string,
+      userId: "user_id",
+    })
+    .returning()
+  
+  return category
+}
+```
+
+#### ❌ FORBIDDEN: API Routes with Direct Queries
+```typescript
+// ❌ NEVER DO THIS
+import { db } from "@/db/db"
+
+export async function GET() {
+  // ❌ FORBIDDEN: Direct database call in API route
+  const categories = await db.select().from(videoCategoryTable)
+  return Response.json(categories)
+}
+```
+
+### 8. MIGRATION GUIDELINES
+
+#### Converting Existing Code
+1. **Identify** all direct database calls in your codebase
+2. **Extract** each query into appropriate domain files in `db/queries/`
+3. **Replace** direct calls with query function imports
+4. **Test** to ensure functionality is preserved
+5. **Verify** user ownership verification is maintained
+
+#### Example Migration
+```typescript
+// BEFORE: Direct query in component
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+import { eq } from "drizzle-orm"
+
+export default async function Page() {
+  const { userId } = await auth()
+  const categories = await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId))
+  
+  return <div>{/* content */}</div>
+}
+
+// AFTER: Using query function
+import { getCategoriesByUserId } from "@/db/queries"
+
+export default async function Page() {
+  const { userId } = await auth()
+  const categories = await getCategoriesByUserId(userId)
+  
+  return <div>{/* content */}</div>
+}
+```
+
+### 9. DEVELOPMENT WORKFLOW
+
+#### Before Writing Any Data Code
+1. ✅ Check if query function exists in `db/queries/`
+2. ✅ If not, create the appropriate query function first
+3. ✅ Import and use the query function
+4. ✅ Never write inline database queries
+
+#### Creating New Query Functions
+1. ✅ Determine the appropriate domain file
+2. ✅ Write the function with proper TypeScript types
+3. ✅ Include user ownership verification
+4. ✅ Add proper error handling
+5. ✅ Export from the domain file
+6. ✅ Re-export from `index.ts`
+
+#### Code Review Checklist
+- [ ] No direct database calls outside `db/queries/`
+- [ ] All query functions include proper typing
+- [ ] User ownership verification is present
+- [ ] Error handling is implemented
+- [ ] Transaction usage for multi-table operations
+- [ ] Proper naming conventions followed
+
+### 10. PERFORMANCE CONSIDERATIONS
+
+#### Query Optimization
+```typescript
+// ✅ CORRECT: Optimized query with specific fields
+export async function getCategoryNames(userId: string): Promise<Array<{ id: number; name: string }>> {
+  return await db
+    .select({
+      id: videoCategoryTable.id,
+      name: videoCategoryTable.name,
+    })
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId))
+}
+
+// ✅ CORRECT: Pagination support
+export async function getCategoriesPaginated(
+  userId: string,
+  page: number = 0,
+  limit: number = 10
+): Promise<VideoCategory[]> {
+  return await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId))
+    .limit(limit)
+    .offset(page * limit)
+    .orderBy(desc(videoCategoryTable.createdAt))
+}
+```
+
+#### Caching Considerations
+```typescript
+// Consider adding caching for frequently accessed data
+import { unstable_cache } from "next/cache"
+
+export const getCachedCategoriesByUserId = unstable_cache(
+  async (userId: string) => {
+    return await getCategoriesByUserId(userId)
+  },
+  ['categories-by-user'],
+  {
+    tags: ['categories'],
+    revalidate: 300, // 5 minutes
+  }
+)
+```
+
+### 11. TESTING PATTERNS
+
+#### Unit Tests for Query Functions
+```typescript
+// tests/db/queries/categories.test.ts
+import { describe, it, expect, beforeEach } from 'vitest'
+import { getCategoriesByUserId, createCategory } from '@/db/queries'
+
+describe('Category Queries', () => {
+  it('should return only user-owned categories', async () => {
+    const userId = 'test-user-id'
+    const categories = await getCategoriesByUserId(userId)
+    
+    categories.forEach(category => {
+      expect(category.userId).toBe(userId)
+    })
+  })
+
+  it('should create category with correct user ownership', async () => {
+    const userId = 'test-user-id'
+    const categoryData = {
+      name: 'Test Category',
+      description: 'Test Description',
+      userId,
+    }
+    
+    const category = await createCategory(categoryData)
+    
+    expect(category.userId).toBe(userId)
+    expect(category.name).toBe('Test Category')
+  })
+})
+```
+
+## VIOLATION CONSEQUENCES
+
+**ANY VIOLATION OF THESE RULES WILL RESULT IN:**
+- Immediate refactoring requirement
+- Code review rejection
+- Security audit failure
+- Potential data leakage vulnerabilities
+
+## COMPLIANCE VERIFICATION
+
+Before committing any data-related code:
+- [ ] All database operations use query helper functions
+- [ ] No direct Drizzle queries in components/pages/API routes
+- [ ] Query functions include proper TypeScript typing
+- [ ] User ownership verification is present
+- [ ] Error handling is implemented
+- [ ] Functions follow naming conventions
+- [ ] Exports are properly organized
+
+---
+
+**REMEMBER: Centralized query management ensures maintainability, security, and consistency across the entire application. Every database operation must go through the query layer. No exceptions.**

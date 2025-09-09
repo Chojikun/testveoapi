@@ -1,0 +1,1300 @@
+# Cursor Rules for testveoapi
+
+## Project Overview
+This is a Next.js 15 project with TypeScript using:
+- **UI Framework**: shadcn/ui (New York style) with Tailwind CSS v4
+- **Database**: Drizzle ORM with Neon Database
+- **Authentication**: Clerk
+- **Icons**: Lucide React
+
+## Core Principles
+
+### 1. UI Components - SHADCN/UI ONLY POLICY
+
+**🚨 CRITICAL: ABSOLUTELY NO CUSTOM UI COMPONENTS ARE ALLOWED IN THIS PROJECT 🚨**
+
+- **MANDATORY**: Use ONLY shadcn/ui components for ALL UI elements
+- **FORBIDDEN**: Creating ANY custom UI components from scratch
+- **FORBIDDEN**: Using ANY other UI libraries (MUI, Chakra, etc.)
+- **FORBIDDEN**: Writing custom CSS for component styling (use Tailwind utilities only)
+- Import from `@/components/ui/*` path EXCLUSIVELY
+- **If a component is not installed, use this command to add it:**
+  ```bash
+  npx shadcn@latest add [component-name]
+  ```
+  Example: `npx shadcn@latest add button`
+- Follow shadcn/ui patterns and naming conventions STRICTLY
+- Use the `cn()` utility from `@/lib/utils` for conditional styling
+- **Before creating ANY component, check the shadcn/ui registry first**
+- If shadcn/ui doesn't have a component, compose existing ones or request guidance
+
+### 2. Styling
+- Use Tailwind CSS v4 for styling
+- Follow the design system defined in shadcn/ui
+- Use CSS variables for theming (already configured)
+- Prefer composition over customization for components
+
+### 3. Project Structure
+```
+src/
+├── app/                    # Next.js App Router
+├── components/
+│   ├── ui/                # shadcn/ui components
+│   └── [custom-components] # Custom components
+├── db/
+│   ├── db.ts              # Database connection
+│   └── schema.ts          # Drizzle schemas
+└── lib/
+    └── utils.ts           # Utility functions
+```
+
+## Import Guidelines
+
+### Path Aliases
+Always use the configured path aliases:
+- `@/components` for components
+- `@/lib` for utilities
+- `@/db` for database
+- `@/app` for app-specific code
+
+### Import Order
+1. React imports
+2. External packages
+3. Internal components (shadcn/ui)
+4. Custom components
+5. Utilities and configurations
+6. Types
+
+Example:
+```typescript
+import React from "react"
+import { NextPage } from "next"
+import { Button } from "@/components/ui/button"
+import { CustomComponent } from "@/components/CustomComponent"
+import { cn } from "@/lib/utils"
+import { db } from "@/db/db"
+```
+
+## Component Development
+
+### shadcn/ui Components
+- Use existing components from `@/components/ui/`
+- For new components, check shadcn/ui registry first
+- **To install missing components:**
+  ```bash
+  npx shadcn@latest add [component-name]
+  ```
+  Example: `npx shadcn@latest add button`
+
+### Composition Components (NOT Custom UI)
+- **ONLY create composition components** that combine existing shadcn/ui components
+- **NEVER create components with custom styling or UI elements**
+- Create in `@/components/` directory
+- Use TypeScript with proper props interfaces
+- Follow React Server Component patterns when possible
+- Use `"use client"` directive only when client-side features are needed
+- **Example of ALLOWED composition component:**
+  ```typescript
+  // ✅ ALLOWED: Composition using shadcn/ui components
+  import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+  import { Button } from "@/components/ui/button"
+  
+  export function CategoryCard({ title, onEdit }: { title: string; onEdit: () => void }) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Button onClick={onEdit}>Edit</Button>
+        </CardContent>
+      </Card>
+    )
+  }
+  ```
+- **Example of FORBIDDEN custom component:**
+  ```typescript
+  // ❌ FORBIDDEN: Custom styling and UI elements
+  export function CustomButton() {
+    return (
+      <button className="custom-button-styles">
+        Custom Button
+      </button>
+    )
+  }
+  ```
+
+## Database Guidelines
+
+### CRITICAL: All Database Interactions MUST Use Drizzle ORM
+
+**NEVER use raw SQL queries, Prisma, or any other ORM. ALL database operations must go through Drizzle ORM.**
+
+### 1. Database Connection
+- **ALWAYS** import the database connection from `@/db/db`
+- **NEVER** create direct database connections elsewhere
+- Use the configured Drizzle instance for all operations
+
+```typescript
+import { db } from "@/db/db"
+// NEVER: import { Client } from 'pg' or any raw database client
+```
+
+### 2. Schema Definitions
+- **ALL** database tables must be defined in `@/db/schema.ts`
+- Use Drizzle's schema definition functions (`pgTable`, `varchar`, `integer`, etc.)
+- **ALWAYS** export TypeScript types using `$inferSelect` and `$inferInsert`
+- Follow the established naming convention: `[tableName]Table` for schemas
+
+```typescript
+// CORRECT: In @/db/schema.ts
+export const videoCategoryTable = pgTable("video_categories", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: varchar({ length: 255 }).notNull(),
+  // ... other fields
+});
+
+export type VideoCategory = typeof videoCategoryTable.$inferSelect;
+export type InsertVideoCategory = typeof videoCategoryTable.$inferInsert;
+```
+
+### 3. Query Patterns
+
+#### SELECT Operations
+**ALWAYS** use Drizzle's query builder syntax:
+
+```typescript
+import { db } from "@/db/db"
+import { videoCategoryTable, videoThumbnailTable } from "@/db/schema"
+import { eq, and, or, desc, asc } from "drizzle-orm"
+
+// Simple select
+const categories = await db.select().from(videoCategoryTable);
+
+// With conditions
+const userCategories = await db
+  .select()
+  .from(videoCategoryTable)
+  .where(eq(videoCategoryTable.userId, userId));
+
+// With joins
+const categoriesWithThumbnails = await db
+  .select({
+    id: videoCategoryTable.id,
+    name: videoCategoryTable.name,
+    thumbnailCount: sql<number>`count(${videoThumbnailTable.id})`,
+  })
+  .from(videoCategoryTable)
+  .leftJoin(videoThumbnailTable, eq(videoCategoryTable.id, videoThumbnailTable.videoCategoryId))
+  .groupBy(videoCategoryTable.id);
+```
+
+#### INSERT Operations
+```typescript
+// Single insert
+const newCategory = await db
+  .insert(videoCategoryTable)
+  .values({
+    name: "New Category",
+    description: "Description",
+    userId: "user_123",
+  })
+  .returning();
+
+// Multiple inserts
+const newThumbnails = await db
+  .insert(videoThumbnailTable)
+  .values([
+    { title: "Thumb 1", thumbnailUrl: "url1", videoCategoryId: 1, userId: "user_123" },
+    { title: "Thumb 2", thumbnailUrl: "url2", videoCategoryId: 1, userId: "user_123" },
+  ])
+  .returning();
+```
+
+#### UPDATE Operations
+```typescript
+// Update with conditions
+const updatedCategory = await db
+  .update(videoCategoryTable)
+  .set({ 
+    name: "Updated Name",
+    updatedAt: new Date(),
+  })
+  .where(and(
+    eq(videoCategoryTable.id, categoryId),
+    eq(videoCategoryTable.userId, userId)
+  ))
+  .returning();
+```
+
+#### DELETE Operations
+```typescript
+// Delete with conditions
+const deletedCategory = await db
+  .delete(videoCategoryTable)
+  .where(and(
+    eq(videoCategoryTable.id, categoryId),
+    eq(videoCategoryTable.userId, userId)
+  ))
+  .returning();
+```
+
+### 4. Query Operators
+**ALWAYS** import and use Drizzle's operators:
+
+```typescript
+import { 
+  eq,         // equals
+  ne,         // not equals
+  gt,         // greater than
+  gte,        // greater than or equal
+  lt,         // less than
+  lte,        // less than or equal
+  like,       // SQL LIKE
+  ilike,      // case insensitive LIKE
+  and,        // logical AND
+  or,         // logical OR
+  inArray,    // IN operator
+  notInArray, // NOT IN operator
+  isNull,     // IS NULL
+  isNotNull,  // IS NOT NULL
+  desc,       // ORDER BY DESC
+  asc,        // ORDER BY ASC
+  sql,        // Raw SQL fragments when absolutely necessary
+} from "drizzle-orm"
+```
+
+### 5. Type Safety
+- **ALWAYS** use the generated TypeScript types from schema
+- Use `$inferSelect` for data coming FROM the database
+- Use `$inferInsert` for data going TO the database
+- **NEVER** use `any` type for database operations
+
+```typescript
+import type { VideoCategory, InsertVideoCategory } from "@/db/schema"
+
+// Function parameters
+async function createCategory(data: InsertVideoCategory): Promise<VideoCategory> {
+  const [category] = await db
+    .insert(videoCategoryTable)
+    .values(data)
+    .returning();
+  return category;
+}
+
+// Component props
+interface CategoryListProps {
+  categories: VideoCategory[];
+}
+```
+
+### 6. Transactions
+**ALWAYS** use Drizzle transactions for multiple related operations:
+
+```typescript
+import { db } from "@/db/db"
+
+const result = await db.transaction(async (tx) => {
+  // Create category
+  const [category] = await tx
+    .insert(videoCategoryTable)
+    .values({ name: "New Category", userId })
+    .returning();
+
+  // Create thumbnails for the category
+  const thumbnails = await tx
+    .insert(videoThumbnailTable)
+    .values(thumbnailData.map(thumb => ({
+      ...thumb,
+      videoCategoryId: category.id,
+      userId,
+    })))
+    .returning();
+
+  return { category, thumbnails };
+});
+```
+
+### 7. Error Handling
+- **ALWAYS** wrap database operations in try-catch blocks
+- Use proper error types from Drizzle
+- Handle constraint violations appropriately
+
+```typescript
+import { DatabaseError } from "pg"
+
+try {
+  const category = await db
+    .insert(videoCategoryTable)
+    .values(data)
+    .returning();
+  return category;
+} catch (error) {
+  if (error instanceof DatabaseError) {
+    // Handle specific database errors
+    if (error.code === '23505') { // Unique violation
+      throw new Error('Category name already exists');
+    }
+  }
+  throw error;
+}
+```
+
+### 8. Server Actions and API Routes
+**ALWAYS** use Drizzle in Server Actions and API routes:
+
+```typescript
+// app/actions/categories.ts
+"use server"
+
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+import { eq } from "drizzle-orm"
+import { revalidatePath } from "next/cache"
+
+export async function createCategory(formData: FormData) {
+  try {
+    const name = formData.get("name") as string;
+    const description = formData.get("description") as string;
+    
+    const [category] = await db
+      .insert(videoCategoryTable)
+      .values({
+        name,
+        description,
+        userId: "current_user_id", // Get from Clerk
+      })
+      .returning();
+
+    revalidatePath("/dashboard");
+    return { success: true, category };
+  } catch (error) {
+    return { success: false, error: "Failed to create category" };
+  }
+}
+```
+
+### 9. Forbidden Practices
+**NEVER** do any of the following:
+
+```typescript
+// ❌ NEVER: Raw SQL queries
+const result = await pool.query("SELECT * FROM video_categories");
+
+// ❌ NEVER: Other ORMs
+const categories = await prisma.videoCategory.findMany();
+
+// ❌ NEVER: Direct database connections
+const client = new Client({ connectionString: process.env.DATABASE_URL });
+
+// ❌ NEVER: Bypassing the schema
+const data = await db.execute(sql`SELECT * FROM some_table`);
+
+// ❌ NEVER: Mutations without proper typing
+await db.insert(someTable).values({ randomField: "value" });
+```
+
+### 10. Migration Commands
+- **Generate migrations**: `npm run db:generate`
+- **Run migrations**: `npm run db:migrate`
+- **Open Drizzle Studio**: `npm run db:studio`
+- **Always generate migrations** after schema changes
+- **Always review generated SQL** before applying migrations
+
+### 11. Development Workflow
+1. Modify schema in `@/db/schema.ts`
+2. Run `npm run db:generate` to create migration
+3. Review the generated SQL in `drizzle/` directory
+4. Run `npm run db:migrate` to apply changes
+5. Update TypeScript types using `$inferSelect`/$inferInsert`
+6. Use the new schema in your application code
+
+### 12. Performance Best Practices
+- Use `select()` with specific fields instead of selecting all
+- Add proper indexes to frequently queried columns
+- Use `limit()` for pagination
+- Use `leftJoin()` / `innerJoin()` appropriately
+- Consider using `sql` template for complex aggregations
+
+```typescript
+// Good: Select specific fields
+const categories = await db
+  .select({
+    id: videoCategoryTable.id,
+    name: videoCategoryTable.name,
+  })
+  .from(videoCategoryTable)
+  .limit(10)
+  .offset(page * 10);
+
+// Good: Complex aggregation
+const stats = await db
+  .select({
+    categoryId: videoCategoryTable.id,
+    categoryName: videoCategoryTable.name,
+    thumbnailCount: sql<number>`count(${videoThumbnailTable.id})`,
+  })
+  .from(videoCategoryTable)
+  .leftJoin(videoThumbnailTable, eq(videoCategoryTable.id, videoThumbnailTable.videoCategoryId))
+  .groupBy(videoCategoryTable.id);
+```
+
+**Remember**: Every database interaction must go through the Drizzle ORM. No exceptions.
+
+## Authentication & Data Security
+
+### CRITICAL: User Data Isolation with Clerk
+
+**EVERY database query MUST include user ownership verification. Users can ONLY access their own data.**
+
+### 1. Clerk Integration Patterns
+
+#### Server Components & Server Actions
+**ALWAYS** get the current user and verify ownership:
+
+```typescript
+import { auth } from "@clerk/nextjs/server"
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+import { eq, and } from "drizzle-orm"
+
+// Server Component
+export default async function CategoriesPage() {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    redirect("/sign-in");
+  }
+
+  // ALWAYS filter by userId
+  const categories = await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId));
+
+  return <CategoryList categories={categories} />;
+}
+
+// Server Action
+"use server"
+export async function createCategory(formData: FormData) {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+
+  const [category] = await db
+    .insert(videoCategoryTable)
+    .values({
+      name: formData.get("name") as string,
+      description: formData.get("description") as string,
+      userId, // ALWAYS set userId
+    })
+    .returning();
+
+  return category;
+}
+```
+
+#### Client Components
+**ALWAYS** use Clerk hooks for user state:
+
+```typescript
+"use client"
+import { useUser } from "@clerk/nextjs"
+import { useRouter } from "next/navigation"
+
+export function ClientComponent() {
+  const { user, isLoaded, isSignedIn } = useUser();
+  const router = useRouter();
+
+  // Handle loading state
+  if (!isLoaded) {
+    return <div>Loading...</div>;
+  }
+
+  // Redirect if not signed in
+  if (!isSignedIn) {
+    router.push("/sign-in");
+    return null;
+  }
+
+  // Now safe to use user.id
+  return <div>Hello {user.firstName}</div>;
+}
+```
+
+### 2. Data Access Security Rules
+
+#### MANDATORY: Always Filter by User ID
+**EVERY** database query must include user ownership verification:
+
+```typescript
+// ✅ CORRECT: Always include userId in WHERE clause
+const userCategories = await db
+  .select()
+  .from(videoCategoryTable)
+  .where(eq(videoCategoryTable.userId, userId));
+
+// ✅ CORRECT: Include userId in all conditions
+const specificCategory = await db
+  .select()
+  .from(videoCategoryTable)
+  .where(and(
+    eq(videoCategoryTable.id, categoryId),
+    eq(videoCategoryTable.userId, userId) // CRITICAL: User ownership check
+  ));
+
+// ✅ CORRECT: Include userId in updates
+const updatedCategory = await db
+  .update(videoCategoryTable)
+  .set({ name: "New Name" })
+  .where(and(
+    eq(videoCategoryTable.id, categoryId),
+    eq(videoCategoryTable.userId, userId) // CRITICAL: Prevent updating others' data
+  ))
+  .returning();
+
+// ✅ CORRECT: Include userId in deletes
+const deletedCategory = await db
+  .delete(videoCategoryTable)
+  .where(and(
+    eq(videoCategoryTable.id, categoryId),
+    eq(videoCategoryTable.userId, userId) // CRITICAL: Prevent deleting others' data
+  ))
+  .returning();
+```
+
+#### Joins with User Ownership
+**ALWAYS** verify ownership in joins:
+
+```typescript
+const categoriesWithThumbnails = await db
+  .select({
+    id: videoCategoryTable.id,
+    name: videoCategoryTable.name,
+    thumbnails: videoThumbnailTable.title,
+  })
+  .from(videoCategoryTable)
+  .leftJoin(
+    videoThumbnailTable, 
+    and(
+      eq(videoCategoryTable.id, videoThumbnailTable.videoCategoryId),
+      eq(videoThumbnailTable.userId, userId) // CRITICAL: Ensure joined data belongs to user
+    )
+  )
+  .where(eq(videoCategoryTable.userId, userId)); // CRITICAL: Filter main table by user
+```
+
+### 3. Authentication Middleware
+
+#### Protect Routes with Clerk Middleware
+**ALWAYS** use middleware to protect routes:
+
+```typescript
+// middleware.ts
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server"
+
+const isProtectedRoute = createRouteMatcher([
+  '/dashboard(.*)',
+  '/categories(.*)',
+  '/profile(.*)',
+])
+
+export default clerkMiddleware(async (auth, req) => {
+  if (isProtectedRoute(req)) {
+    await auth.protect()
+  }
+})
+
+export const config = {
+  matcher: [
+    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+    '/(api|trpc)(.*)',
+  ],
+}
+```
+
+### 4. User Context Patterns
+
+#### Server-Side User Context
+```typescript
+// utils/auth.ts
+import { auth } from "@clerk/nextjs/server"
+
+export async function getCurrentUser() {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    throw new Error("Unauthorized: User not authenticated");
+  }
+  
+  return userId;
+}
+
+// Usage in server components/actions
+import { getCurrentUser } from "@/utils/auth"
+
+export async function getMyCategories() {
+  const userId = await getCurrentUser();
+  
+  return await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId));
+}
+```
+
+#### Client-Side User Context
+```typescript
+// hooks/useAuthenticatedUser.ts
+"use client"
+import { useUser } from "@clerk/nextjs"
+import { useRouter } from "next/navigation"
+import { useEffect } from "react"
+
+export function useAuthenticatedUser() {
+  const { user, isLoaded, isSignedIn } = useUser();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isLoaded && !isSignedIn) {
+      router.push("/sign-in");
+    }
+  }, [isLoaded, isSignedIn, router]);
+
+  if (!isLoaded) {
+    return { user: null, isLoading: true };
+  }
+
+  if (!isSignedIn || !user) {
+    return { user: null, isLoading: false };
+  }
+
+  return { user, isLoading: false };
+}
+```
+
+### 5. API Route Security
+
+#### Protect API Routes
+```typescript
+// app/api/categories/route.ts
+import { auth } from "@clerk/nextjs/server"
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+import { eq } from "drizzle-orm"
+
+export async function GET() {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const categories = await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId));
+
+  return Response.json(categories);
+}
+
+export async function POST(request: Request) {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await request.json();
+  
+  const [category] = await db
+    .insert(videoCategoryTable)
+    .values({
+      ...body,
+      userId, // CRITICAL: Always set userId
+    })
+    .returning();
+
+  return Response.json(category);
+}
+```
+
+### 6. Security Best Practices
+
+#### Input Validation with User Context
+```typescript
+import { z } from "zod"
+
+const categorySchema = z.object({
+  name: z.string().min(1).max(255),
+  description: z.string().optional(),
+  // NEVER allow userId in input - always get from auth
+});
+
+export async function createCategory(input: unknown) {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+
+  // Validate input (userId not included)
+  const validatedInput = categorySchema.parse(input);
+  
+  // Add userId server-side
+  const [category] = await db
+    .insert(videoCategoryTable)
+    .values({
+      ...validatedInput,
+      userId, // CRITICAL: Server-controlled userId
+    })
+    .returning();
+
+  return category;
+}
+```
+
+#### Resource Ownership Verification
+```typescript
+export async function verifyCategoryOwnership(categoryId: number, userId: string) {
+  const category = await db
+    .select({ id: videoCategoryTable.id })
+    .from(videoCategoryTable)
+    .where(and(
+      eq(videoCategoryTable.id, categoryId),
+      eq(videoCategoryTable.userId, userId)
+    ))
+    .limit(1);
+
+  if (category.length === 0) {
+    throw new Error("Category not found or access denied");
+  }
+
+  return true;
+}
+
+// Usage
+export async function updateCategory(categoryId: number, updates: any) {
+  const userId = await getCurrentUser();
+  
+  // Verify ownership before proceeding
+  await verifyCategoryOwnership(categoryId, userId);
+  
+  const [updatedCategory] = await db
+    .update(videoCategoryTable)
+    .set(updates)
+    .where(and(
+      eq(videoCategoryTable.id, categoryId),
+      eq(videoCategoryTable.userId, userId)
+    ))
+    .returning();
+
+  return updatedCategory;
+}
+```
+
+### 7. FORBIDDEN Security Practices
+
+**NEVER** do any of the following:
+
+```typescript
+// ❌ NEVER: Query without user filter
+const allCategories = await db.select().from(videoCategoryTable);
+
+// ❌ NEVER: Trust client-provided userId
+const userIdFromClient = request.body.userId; // DANGEROUS!
+
+// ❌ NEVER: Skip authentication checks
+const category = await db
+  .select()
+  .from(videoCategoryTable)
+  .where(eq(videoCategoryTable.id, categoryId)); // Missing userId check!
+
+// ❌ NEVER: Use user input for userId
+await db
+  .insert(videoCategoryTable)
+  .values({
+    name: "Category",
+    userId: req.body.userId, // DANGEROUS! Should come from auth()
+  });
+
+// ❌ NEVER: Bypass ownership verification
+await db
+  .update(videoCategoryTable)
+  .set({ name: "New Name" })
+  .where(eq(videoCategoryTable.id, categoryId)); // Missing userId check!
+```
+
+### 8. Component Security Patterns
+
+#### Protected Page Components
+```typescript
+// app/dashboard/categories/page.tsx
+import { auth } from "@clerk/nextjs/server"
+import { redirect } from "next/navigation"
+import { db } from "@/db/db"
+import { videoCategoryTable } from "@/db/schema"
+import { eq } from "drizzle-orm"
+
+export default async function CategoriesPage() {
+  const { userId } = await auth();
+  
+  if (!userId) {
+    redirect("/sign-in");
+  }
+
+  // Safe to fetch user's data
+  const categories = await db
+    .select()
+    .from(videoCategoryTable)
+    .where(eq(videoCategoryTable.userId, userId));
+
+  return (
+    <div>
+      <h1>My Categories</h1>
+      {categories.map(category => (
+        <div key={category.id}>{category.name}</div>
+      ))}
+    </div>
+  );
+}
+```
+
+#### Client Component with Authentication
+```typescript
+"use client"
+import { useUser } from "@clerk/nextjs"
+import { Button } from "@/components/ui/button"
+
+export function CreateCategoryButton() {
+  const { user, isSignedIn } = useUser();
+
+  if (!isSignedIn) {
+    return null; // Don't render for unauthenticated users
+  }
+
+  const handleCreate = async () => {
+    // Safe to call server action - user is authenticated
+    await createCategory(formData);
+  };
+
+  return <Button onClick={handleCreate}>Create Category</Button>;
+}
+```
+
+### 9. Development Guidelines
+
+#### Authentication Flow Checklist
+For every new feature, ensure:
+
+1. ✅ **Server Components**: Use `auth()` to get `userId`
+2. ✅ **Client Components**: Use `useUser()` hook
+3. ✅ **Database Queries**: Always filter by `userId`
+4. ✅ **Server Actions**: Verify authentication and ownership
+5. ✅ **API Routes**: Check authentication on every endpoint
+6. ✅ **Middleware**: Protect routes appropriately
+7. ✅ **Input Validation**: Never trust client-provided `userId`
+8. ✅ **Error Handling**: Graceful handling of auth failures
+
+#### Testing Authentication
+```typescript
+// Test user data isolation
+describe("Category API", () => {
+  it("should only return user's own categories", async () => {
+    const user1Categories = await getCategoriesForUser("user_1");
+    const user2Categories = await getCategoriesForUser("user_2");
+    
+    // Verify no data leakage
+    expect(user1Categories).not.toContainEqual(
+      expect.objectContaining({ userId: "user_2" })
+    );
+  });
+});
+```
+
+**Remember**: Every database operation must verify user ownership. No exceptions. User data isolation is non-negotiable.
+
+## Clerk Authentication UI Integration
+
+### CRITICAL: Clerk Must Use ONLY shadcn/ui Components
+
+**🚨 ALL CLERK AUTHENTICATION UI MUST USE SHADCN/UI COMPONENTS 🚨**
+
+### 1. Authentication Buttons - shadcn/ui ONLY
+- **MANDATORY**: Use shadcn/ui Button component for ALL auth actions
+- **FORBIDDEN**: Using Clerk's default UI components (SignInButton, SignUpButton, etc.)
+- **REQUIRED**: All auth actions must trigger modals with shadcn/ui Dialog component
+
+```typescript
+// ✅ CORRECT: Using shadcn/ui Button with modal trigger
+"use client"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
+import { SignIn } from "@clerk/nextjs"
+
+export function AuthenticationButton() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="default">Sign In</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <SignIn />
+      </DialogContent>
+    </Dialog>
+  )
+}
+```
+
+```typescript
+// ❌ FORBIDDEN: Using Clerk's default button components
+import { SignInButton, SignUpButton } from "@clerk/nextjs"
+
+export function BadAuthButton() {
+  return <SignInButton mode="modal" /> // ❌ FORBIDDEN
+}
+```
+
+### 2. Authentication Modal Patterns
+- **MANDATORY**: Use shadcn/ui Dialog component for all auth modals
+- **REQUIRED**: Install dialog component if not present: `npx shadcn@latest add dialog`
+- **PATTERN**: Always use DialogTrigger with shadcn/ui Button
+
+```typescript
+// ✅ CORRECT: Sign In Modal with shadcn/ui
+"use client"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTrigger, DialogTitle } from "@/components/ui/dialog"
+import { SignIn } from "@clerk/nextjs"
+
+export function SignInModal() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline">Sign In</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Sign In to Your Account</DialogTitle>
+        <SignIn />
+      </DialogContent>
+    </Dialog>
+  )
+}
+```
+
+```typescript
+// ✅ CORRECT: Sign Up Modal with shadcn/ui
+"use client"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTrigger, DialogTitle } from "@/components/ui/dialog"
+import { SignUp } from "@clerk/nextjs"
+
+export function SignUpModal() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="default">Get Started</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Create Your Account</DialogTitle>
+        <SignUp />
+      </DialogContent>
+    </Dialog>
+  )
+}
+```
+
+### 3. User Profile and Actions
+- **MANDATORY**: Use shadcn/ui components for user menu and profile actions
+- **REQUIRED**: Install dropdown-menu component: `npx shadcn@latest add dropdown-menu`
+
+```typescript
+// ✅ CORRECT: User menu with shadcn/ui
+"use client"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { useUser, useClerk } from "@clerk/nextjs"
+import { User } from "lucide-react"
+
+export function UserMenu() {
+  const { user } = useUser()
+  const { signOut } = useClerk()
+
+  if (!user) return null
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon">
+          <User className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onClick={() => signOut()}>
+          Sign Out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+```
+
+### 4. Navigation Authentication State
+- **MANDATORY**: Use shadcn/ui components for conditional auth navigation
+- **PATTERN**: Show different shadcn/ui buttons based on auth state
+
+```typescript
+// ✅ CORRECT: Auth-aware navigation with shadcn/ui
+"use client"
+import { Button } from "@/components/ui/button"
+import { useUser } from "@clerk/nextjs"
+import { SignInModal } from "./SignInModal"
+import { SignUpModal } from "./SignUpModal"
+import { UserMenu } from "./UserMenu"
+
+export function AuthNavigation() {
+  const { isSignedIn, isLoaded } = useUser()
+
+  if (!isLoaded) {
+    return <Button variant="ghost" disabled>Loading...</Button>
+  }
+
+  if (isSignedIn) {
+    return <UserMenu />
+  }
+
+  return (
+    <div className="flex gap-2">
+      <SignInModal />
+      <SignUpModal />
+    </div>
+  )
+}
+```
+
+### 5. FORBIDDEN Authentication Patterns
+
+**NEVER** do any of the following:
+
+```typescript
+// ❌ FORBIDDEN: Using Clerk's default UI components
+import { SignInButton, SignUpButton, UserButton } from "@clerk/nextjs"
+
+export function BadAuth() {
+  return (
+    <>
+      <SignInButton /> {/* ❌ FORBIDDEN */}
+      <SignUpButton /> {/* ❌ FORBIDDEN */}
+      <UserButton /> {/* ❌ FORBIDDEN */}
+    </>
+  )
+}
+
+// ❌ FORBIDDEN: Custom styled buttons instead of shadcn/ui
+export function BadCustomButton() {
+  return (
+    <button className="custom-auth-button"> {/* ❌ FORBIDDEN */}
+      Sign In
+    </button>
+  )
+}
+
+// ❌ FORBIDDEN: Direct redirects without modals
+import { useRouter } from "next/navigation"
+
+export function BadAuthFlow() {
+  const router = useRouter()
+  
+  return (
+    <button onClick={() => router.push("/sign-in")}> {/* ❌ FORBIDDEN */}
+      Sign In
+    </button>
+  )
+}
+```
+
+### 6. Required shadcn/ui Components for Authentication
+Before implementing authentication UI, ensure these components are installed:
+
+```bash
+npx shadcn@latest add button
+npx shadcn@latest add dialog
+npx shadcn@latest add dropdown-menu
+```
+
+### 7. Authentication UI Checklist
+For every authentication feature, ensure:
+
+1. ✅ **Buttons**: All auth buttons use shadcn/ui Button component
+2. ✅ **Modals**: All auth forms appear in shadcn/ui Dialog components
+3. ✅ **User Menu**: User actions use shadcn/ui DropdownMenu
+4. ✅ **Navigation**: Auth state changes show/hide shadcn/ui components
+5. ✅ **Loading States**: Use shadcn/ui Button disabled state for loading
+6. ✅ **Icons**: Use Lucide React icons with shadcn/ui components
+7. ✅ **Styling**: All styling uses Tailwind classes and cn() utility
+
+**Remember**: Authentication UI must be indistinguishable from the rest of the app's shadcn/ui design system. No exceptions.
+
+## TypeScript Guidelines
+
+### Type Safety
+- Always use TypeScript interfaces for props
+- Define types for database schemas
+- Use proper return types for functions
+- Leverage Drizzle's generated types
+
+### Example Component Structure
+```typescript
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
+
+interface ComponentProps {
+  title: string
+  className?: string
+  children?: React.ReactNode
+}
+
+export function CustomComponent({ 
+  title, 
+  className, 
+  children 
+}: ComponentProps) {
+  return (
+    <Card className={cn("w-full", className)}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {children}
+      </CardContent>
+    </Card>
+  )
+}
+```
+
+## File Conventions
+
+### Naming
+- Components: PascalCase (`UserProfile.tsx`)
+- Files: camelCase (`userUtils.ts`)
+- Directories: lowercase with hyphens (`user-profile/`)
+
+### File Structure
+- Use `.tsx` for components
+- Use `.ts` for utilities and configurations
+- Co-locate related files when possible
+
+## Development Commands
+
+### Setup
+If shadcn/ui is not initialized (it already is in this project):
+```bash
+npx shadcn@latest init
+```
+
+### Adding Components
+**Important**: If a component is not installed, use this command format:
+```bash
+npx shadcn@latest add [component-name]
+```
+
+**Examples**:
+```bash
+npx shadcn@latest add button    # Button component
+npx shadcn@latest add card      # Card component  
+npx shadcn@latest add input     # Input component
+npx shadcn@latest add dialog    # Dialog component
+npx shadcn@latest add table     # Table component
+npx shadcn@latest add form      # Form component
+```
+
+### Development
+```bash
+npm run dev          # Start development server
+npm run build        # Build for production
+npm run db:studio    # Open database studio
+```
+
+## Best Practices
+
+### Performance
+- Use React Server Components by default
+- Add `"use client"` only when necessary
+- Optimize images with Next.js Image component
+- Implement proper loading states
+
+### Accessibility
+- Use semantic HTML
+- Leverage shadcn/ui's built-in accessibility features
+- Add proper ARIA labels when needed
+- Ensure keyboard navigation works
+
+### Code Quality
+- Use ESLint for code linting
+- Follow the existing code patterns
+- Write meaningful component and variable names
+- Add comments for complex logic
+
+## Environment Setup
+
+### Required Files
+- `.env` or `.env.local` for environment variables
+- Database connection string for Neon
+- Clerk authentication keys
+
+### Development Tools
+- TypeScript for type safety
+- ESLint for code quality
+- Tailwind CSS for styling
+- Drizzle Kit for database management
+
+Remember: This project already has shadcn/ui initialized and configured. Always prefer using existing shadcn/ui components over creating custom ones from scratch.
+
+## 🚨 FINAL REMINDER: ZERO TOLERANCE FOR CUSTOM UI 🚨
+
+### ABSOLUTELY FORBIDDEN UI PRACTICES
+
+**This project has a ZERO TOLERANCE policy for custom UI. The following are STRICTLY FORBIDDEN:**
+
+1. ❌ **Creating ANY custom UI components from scratch**
+2. ❌ **Writing custom CSS for component styling**
+3. ❌ **Using ANY UI library other than shadcn/ui**
+4. ❌ **Creating custom buttons, inputs, modals, or any UI element**
+5. ❌ **Using Clerk's default UI components (SignInButton, UserButton, etc.)**
+6. ❌ **Custom styling with CSS modules or styled-components**
+7. ❌ **HTML elements with custom classes instead of shadcn/ui components**
+
+### MANDATORY APPROACH
+
+- **ALWAYS** check shadcn/ui registry first: https://ui.shadcn.com/docs/components
+- **ALWAYS** use `npx shadcn@latest add [component-name]` for missing components
+- **ALWAYS** compose existing shadcn/ui components for complex UI
+- **ALWAYS** use Tailwind utility classes for spacing and positioning
+- **ALWAYS** use the `cn()` utility for conditional styling
+
+### IF YOU NEED A COMPONENT NOT IN SHADCN/UI
+
+1. First, try to compose existing shadcn/ui components
+2. Check if there's a similar component that can be adapted
+3. Ask for guidance before proceeding
+4. **NEVER** create custom UI as a solution
+
+### COMPLIANCE CHECK
+
+Before committing any code, verify:
+- ✅ All UI elements use shadcn/ui components
+- ✅ No custom CSS for component styling
+- ✅ All imports are from `@/components/ui/*`
+- ✅ Authentication uses shadcn/ui modals and buttons
+- ✅ No usage of other UI libraries
+
+**VIOLATION OF THESE RULES WILL REQUIRE COMPLETE REFACTORING OF THE OFFENDING CODE.**
